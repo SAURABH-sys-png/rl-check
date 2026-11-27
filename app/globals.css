@@ -142,6 +142,12 @@ input[type='text']:focus, input[type='password']:focus, input[type='search']:foc
 .hero-figure { font-size: clamp(48px, 9vw, 76px); font-weight: 650; letter-spacing: -0.03em; line-height: 1.02; }
 .hero-sub { margin: 0 0 12px; color: var(--text-2); font-size: 15px; }
 .fine { margin: 6px 0 0; font-size: 13px; }
+.day-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin: 0 0 14px; }
+.day-stat { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; min-width: 0; }
+.day-stat-label { font-size: 12px; }
+.day-stat-value { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.day-stat-note { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-tools { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 
 .progress { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
 .progress-track { flex: 1 1 200px; height: 8px; border-radius: 999px; background: color-mix(in srgb, var(--series-1) 18%, var(--surface)); overflow: hidden; }

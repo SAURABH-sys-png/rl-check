@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { aggregate } from '../lib/aggregate.js';
 import { latestDate, mergeCommits } from '../lib/commit-format.js';
-import { fmt, fmtDate, fmtMonth, minutesUntil, plural } from '../lib/format.js';
+import { fmt, fmtDate, fmtDay, fmtMonth, minutesUntil, plural } from '../lib/format.js';
 import { parseGithubUser } from '../lib/parse.js';
 import * as store from '../lib/store.js';
 import { mapLimit } from '../lib/util.js';
@@ -17,7 +17,13 @@ const FALLBACK_SETTINGS = {
   scope: 'all',
   includeForks: false,
   timeMode: 'monthly',
+  dayRange: 30,
 };
+const DAY_RANGES = [
+  [30, '30 days'],
+  [90, '90 days'],
+  [365, '1 year'],
+];
 const FATAL = new Set(['BAD_PASSWORD', 'RATE_LIMITED', 'BAD_TOKEN', 'NO_TOKEN']);
 const ACTIVE = new Set(['queued', 'scanning']);
 
@@ -319,9 +325,11 @@ export default function Dashboard() {
 
   const timeSeries = useMemo(() => {
     if (!stats) return null;
-    const labels = stats.months.map((m) => m.month);
-    let yours = stats.months.map((m) => m.yours);
-    let ai = stats.months.map((m) => m.ai);
+    const daily = settings.timeMode === 'daily';
+    const rows = daily ? stats.daily.series.slice(-(settings.dayRange || 30)) : stats.months;
+    const labels = rows.map((r) => (daily ? r.day : r.month));
+    let yours = rows.map((r) => r.yours);
+    let ai = rows.map((r) => r.ai);
     if (settings.timeMode === 'cumulative') {
       const run = (arr) => {
         let s = 0;
@@ -332,8 +340,8 @@ export default function Dashboard() {
     }
     const series = [{ name: 'You', colorVar: '--series-1', values: yours }];
     if (stats.ai !== 0 || stats.aiCommits > 0) series.push({ name: 'AI-assisted', colorVar: '--series-2', values: ai });
-    return { labels, series };
-  }, [stats, settings.timeMode]);
+    return { labels, series, daily };
+  }, [stats, settings.timeMode, settings.dayRange]);
 
   const filteredRows = useMemo(() => {
     if (!stats) return [];
@@ -480,6 +488,15 @@ export default function Dashboard() {
               {stats.firstDate ? `, since ${fmtMonth(stats.firstDate.slice(0, 7))}` : ''}
             </p>
 
+            <div className="day-stats">
+              <DayStat label="Today" value={fmt(stats.daily.today)} />
+              <DayStat label="Last 7 days" value={fmt(stats.daily.last7)} />
+              <DayStat label="Last 30 days" value={fmt(stats.daily.last30)} />
+              <DayStat label="Daily average" value={fmt(stats.daily.activeDays ? stats.total / stats.daily.activeDays : 0)} note={`over ${plural(stats.daily.activeDays, 'active day')}`} />
+              <DayStat label="Best day" value={stats.daily.bestDay ? fmt(stats.daily.bestDay.lines) : '—'} note={stats.daily.bestDay ? fmtDay(stats.daily.bestDay.day) : ''} />
+              <DayStat label="Streak" value={plural(stats.daily.streak, 'day')} note="days in a row with commits" />
+            </div>
+
             {progress.busy && (
               <div className="progress" role="status">
                 <div className="progress-track">
@@ -506,18 +523,34 @@ export default function Dashboard() {
 
           <section className="card">
             <div className="card-head">
-              <h2>{settings.timeMode === 'cumulative' ? 'Total over time' : 'Lines per month'}</h2>
-              <Segmented
-                small
-                value={settings.timeMode}
-                onChange={(v) => updateSettings({ timeMode: v })}
-                options={[
-                  ['monthly', 'Monthly'],
-                  ['cumulative', 'Cumulative'],
-                ]}
-              />
+              <h2>{{ daily: 'Lines per day', cumulative: 'Total over time' }[settings.timeMode] || 'Lines per month'}</h2>
+              <div className="card-tools">
+                {settings.timeMode === 'daily' && (
+                  <Segmented small label="Range" value={settings.dayRange || 30} onChange={(v) => updateSettings({ dayRange: v })} options={DAY_RANGES} />
+                )}
+                <Segmented
+                  small
+                  value={settings.timeMode}
+                  onChange={(v) => updateSettings({ timeMode: v })}
+                  options={[
+                    ['daily', 'Daily'],
+                    ['monthly', 'Monthly'],
+                    ['cumulative', 'Cumulative'],
+                  ]}
+                />
+              </div>
             </div>
-            {timeSeries && (
+            {timeSeries && timeSeries.daily && (
+              <LineChart
+                per="day"
+                labels={timeSeries.labels}
+                series={timeSeries.series}
+                formatLabel={(l) => fmtDay(l)}
+                formatTick={(l) => (timeSeries.labels.length > 90 ? fmtMonth(l.slice(0, 7), true) : fmtDay(l, true))}
+                tickFilter={timeSeries.labels.length > 90 ? (l) => l.endsWith('-01') : undefined}
+              />
+            )}
+            {timeSeries && !timeSeries.daily && (
               <LineChart
                 labels={timeSeries.labels}
                 series={timeSeries.series}
@@ -533,7 +566,7 @@ export default function Dashboard() {
                   <table>
                     <thead>
                       <tr>
-                        <th>Month</th>
+                        <th>{timeSeries.daily ? 'Day' : 'Month'}</th>
                         {timeSeries.series.map((s) => (
                           <th key={s.name} className="num">
                             {s.name}
@@ -544,7 +577,7 @@ export default function Dashboard() {
                     <tbody>
                       {[...timeSeries.labels.keys()].reverse().map((i) => (
                         <tr key={timeSeries.labels[i]}>
-                          <td>{fmtMonth(timeSeries.labels[i])}</td>
+                          <td>{timeSeries.daily ? fmtDay(timeSeries.labels[i]) : fmtMonth(timeSeries.labels[i])}</td>
                           {timeSeries.series.map((s) => (
                             <td key={s.name} className="num">
                               {fmt(s.values[i])}
@@ -725,6 +758,16 @@ export default function Dashboard() {
 }
 
 // ── Small pieces ───────────────────────────────────────────────────────────
+function DayStat({ label, value, note }) {
+  return (
+    <div className="day-stat" title={note || undefined}>
+      <span className="day-stat-label muted">{label}</span>
+      <b className="day-stat-value">{value}</b>
+      {note && <span className="day-stat-note muted">{note}</span>}
+    </div>
+  );
+}
+
 function Notice({ kind = 'info', children }) {
   return (
     <div className={`notice notice-${kind}`} role={kind === 'error' ? 'alert' : 'status'}>

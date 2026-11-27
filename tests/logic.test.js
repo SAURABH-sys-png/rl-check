@@ -5,7 +5,7 @@ import { detectAI } from '../lib/ai.js';
 import { compileFileMatchers, matchesAny, repoMatcher } from '../lib/files.js';
 import { parseGithubUser } from '../lib/parse.js';
 import { C, mergeCommits, latestDate } from '../lib/commit-format.js';
-import { aggregate } from '../lib/aggregate.js';
+import { aggregate, dayRange, localDay } from '../lib/aggregate.js';
 import { niceTicks } from '../lib/scale.js';
 
 test('parses GitHub profile URLs', () => {
@@ -121,6 +121,44 @@ test('aggregates totals, AI split, dedupe and exclusions', () => {
 
   const net = aggregate({ repos, repoData, excluded, settings: { ...base, countMode: 'net' } });
   assert.equal(net.yours, 90 + 25);
+});
+
+test('counts lines per local day, with recent totals, best day and streak', () => {
+  // Built from local times so the test passes in any timezone.
+  const at = (d, h = 12) => new Date(2026, 10, d, h).toISOString();
+  const now = new Date(2026, 10, 27, 9);
+  const repos = [{ nameWithOwner: 'me/a', name: 'a', language: 'Go' }];
+  const repoData = {
+    'me/a': { status: 'done', commits: [
+      ['d1', at(27, 1), 40, 0, 40, 0, ''], // today, just after midnight
+      ['d2', at(26, 23), 60, 0, 60, 0, ''], // yesterday, late evening
+      ['d3', at(26, 10), 15, 0, 15, 0, 'Claude'],
+      ['d4', at(25), 200, 0, 200, 0, ''],
+      ['d5', at(10), 5, 0, 5, 0, ''],
+    ] },
+  };
+  const base = { excludeAI: true, excludeGenerated: true, countMode: 'additions' };
+  const { daily } = aggregate({ repos, repoData, excluded: new Set(), settings: base, now });
+  assert.equal(daily.today, 40);
+  assert.equal(daily.last7, 300);
+  assert.equal(daily.last30, 305);
+  assert.equal(daily.activeDays, 4);
+  assert.deepEqual(daily.bestDay, { day: '2026-11-25', lines: 200 });
+  assert.equal(daily.streak, 3);
+  assert.equal(daily.series.length, 365);
+  assert.deepEqual(daily.series.at(-2), { day: '2026-11-26', yours: 60, ai: 15 });
+  assert.equal(daily.series.at(-1).day, '2026-11-27');
+
+  const withAI = aggregate({ repos, repoData, excluded: new Set(), settings: { ...base, excludeAI: false }, now });
+  assert.equal(withAI.daily.last7, 315);
+
+  // No commit yet today: the streak runs through yesterday.
+  const later = aggregate({ repos, repoData, excluded: new Set(), settings: base, now: new Date(2026, 10, 28, 9) });
+  assert.equal(later.daily.today, 0);
+  assert.equal(later.daily.streak, 3);
+
+  assert.equal(localDay(at(3, 23)), '2026-11-03');
+  assert.deepEqual(dayRange(new Date(2026, 2, 1), 3), ['2026-02-27', '2026-02-28', '2026-03-01']);
 });
 
 test('builds clean axis ticks', () => {

@@ -35,7 +35,7 @@ export function Legend({ items }) {
 }
 
 // ── Line chart with crosshair + tooltip ────────────────────────────────────
-export function LineChart({ labels, series, height = 240, formatLabel = (l) => l, formatTick = (l) => l, tickFilter }) {
+export function LineChart({ labels, series, per = 'month', height = 240, formatLabel = (l) => l, formatTick = (l) => l, tickFilter }) {
   const wrapRef = useRef(null);
   const width = useWidth(wrapRef);
   const [hover, setHover] = useState(null);
@@ -94,7 +94,7 @@ export function LineChart({ labels, series, height = 240, formatLabel = (l) => l
           height={height}
           viewBox={`0 0 ${width} ${height}`}
           role="img"
-          aria-label={`${series.map((s) => s.name).join(' and ')} by month, ${formatLabel(labels[0])} to ${formatLabel(labels[n - 1])}`}
+          aria-label={`${series.map((s) => s.name).join(' and ')} by ${per}, ${formatLabel(labels[0])} to ${formatLabel(labels[n - 1])}`}
           onPointerMove={onMove}
           onPointerDown={onMove}
           onPointerLeave={() => setHover(null)}
